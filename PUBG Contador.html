@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>PUBG Contador - Estatísticas</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: "Segoe UI", sans-serif;
+  background-color: #121212; color: #fff;
+  display: flex; justify-content: center; align-items: flex-start;
+  min-height: 100vh; padding: 20px 0;
+}
+.container {
+  background-color: #1e1e1e; padding: 25px 30px;
+  border-radius: 15px; text-align: center; width: 700px;
+  max-width: 95%; box-shadow: 0 0 25px #000;
+  display: none;
+}
+h1 { color: #ffeb3b; font-family: Impact, sans-serif; }
+p { margin: 10px 0; }
+input[type=text], select {
+  width: 80%; padding: 12px; margin: 10px 0;
+  border-radius: 8px; border: none;
+  background-color: #121212; color: #ffffff; font-size: 14px;
+}
+.button {
+  display: inline-block; background: linear-gradient(45deg, #ffeb3b, #ffc107);
+  color: #121212; font-weight: bold; padding: 15px 30px;
+  margin: 20px 0; border-radius: 15px; cursor: pointer;
+  transition: 0.2s; user-select: none; box-shadow: 0 0 20px rgba(255,235,59,0.6);
+}
+.button:hover { background: linear-gradient(45deg, #ffc107, #ffeb3b); box-shadow: 0 0 30px rgba(255,235,59,0.9);}
+.button:active { transform: translateY(2px); box-shadow: 0 0 15px rgba(255,235,59,0.6); }
+
+#seasonContainer { display: none; margin-top: 15px; }
+.season-select { width: 60%; padding: 10px; margin: 10px 0; border-radius: 8px; border: none; background-color: #121212; color: #fff; font-size: 14px; }
+
+#resultContainer { margin-top: 20px; text-align: center; }
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px,1fr));
+  gap: 15px; justify-items: center;
+}
+.mode-card {
+  background-color: #1e1e1e; border: 2px solid #2c2c2c;
+  border-radius: 12px; padding: 15px; width: 100%;
+  opacity: 0; transform: translateY(15px); transition: all 0.5s;
+}
+.mode-card.show { opacity: 1; transform: translateY(0); }
+.mode-title { font-weight: bold; color: #ffc107; font-size: 16px; margin-bottom: 10px; }
+.summary {
+  background-color: #2c2c2c; padding: 15px; border-radius: 12px; margin-top: 20px;
+  text-align: center; font-size: 14px;
+}
+
+/* BARRA DE CARREGAMENTO */
+#loadingBarContainer {
+  width: 80%; height: 25px; border-radius: 12px;
+  background: #2c2c2c; margin: 20px auto 0;
+  overflow: hidden; display:none;
+}
+#loadingBar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #ffeb3b, #ffc107);
+  transition: width 0.2s;
+  text-align: center; color: #121212; font-weight: bold; line-height: 25px;
+}
+</style>
+</head>
+<body>
+
+<!-- 1. TELA DE BOAS-VINDAS -->
+<div class="container" id="welcomeScreen" style="display:block;">
+  <h1>🔥 PUBG Contador 🔥</h1>
+  <p>Bem-vindo! Clique no botão abaixo para começar a monitorar suas estatísticas.</p>
+  <div class="button" id="enterBtn">Entrar no PUBG Contador</div>
+  <div id="loadingBarContainer"><div id="loadingBar">0%</div></div>
+</div>
+
+<!-- 2. TELA DE PERSONAGEM -->
+<div class="container" id="playerScreen">
+  <h1>🔍 Buscar Estatísticas</h1>
+  <input type="text" id="nickname" placeholder="Digite seu Nickname">
+  <select id="platform">
+    <option value="steam">Steam</option>
+    <option value="xbox">Xbox</option>
+    <option value="psn">PSN</option>
+  </select>
+  <div style="margin-top:10px;">
+    <input type="radio" name="countType" id="lifetime" value="lifetime" checked>
+    <label class="label-radio" for="lifetime">Lifetime (Total)</label>
+    <input type="radio" name="countType" id="seasonal" value="seasonal">
+    <label class="label-radio" for="seasonal">Por Temporada</label>
+  </div>
+
+  <div id="seasonContainer">
+    <select id="seasonSelect" class="season-select"></select>
+  </div>
+
+  <div class="button" id="viewBtn">Ver Estatísticas</div>
+</div>
+
+<!-- 3. TELA DE RESULTADOS -->
+<div class="container" id="resultScreen">
+  <div id="resultContainer"></div>
+  <div class="button" id="backBtn">Voltar</div>
+</div>
+
+<script>
+const API_KEY = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiIyYWRkNzU5MC02YTk5LTAxM2UtOWNjNS0zNjgxNDQxNjdiZTAiLCJpc3MiOiJnYW1lbG9ja2VyIiwiaWF0IjoxNzU2ODY1NDYzLCJwdWIiOiJibHVlaG9sZSIsInRpdGxlIjoicHViZyIsImFwcCI6ImNvbnRhZG9yLXB1YmcifQ.sj6utH-N_L5LIELUpFC-3afzuOunuTlE9A0gJBqfz_g";
+const BASE_URL = "https://api.pubg.com/shards";
+
+function fetchAPI(url){
+  return fetch(url,{ headers: { "Authorization": `Bearer ${API_KEY}`, "Accept": "application/vnd.api+json" } })
+    .then(r=>{ if(!r.ok) throw new Error("Erro na API"); return r.json(); });
+}
+
+async function getPlayerId(nick, platform){
+  const data = await fetchAPI(`${BASE_URL}/${platform}/players?filter[playerNames]=${nick}`);
+  if(!data.data || !data.data.length) throw new Error(`Jogador '${nick}' não encontrado`);
+  return data.data[0].id;
+}
+
+async function getSeasons(platform){
+  const data = await fetchAPI(`${BASE_URL}/${platform}/seasons`);
+  return data.data.filter(s=>s.attributes && !s.attributes.isOffseason)
+    .map(s=>{
+      const start = s.attributes.startDate?s.attributes.startDate.slice(0,10):"Desconhecido";
+      const end = s.attributes.endDate?s.attributes.endDate.slice(0,10):"Desconhecido";
+      const name = `${s.attributes.displayName || s.attributes.title || s.id} (${start} a ${end})`;
+      return { id: s.id, name };
+    }).sort((a,b)=>b.id.localeCompare(a.id));
+}
+
+async function getStats(nick, platform, season="lifetime"){
+  const playerId = await getPlayerId(nick, platform);
+  const data = await fetchAPI(`${BASE_URL}/${platform}/players/${playerId}/seasons/${season}`);
+  const stats = data.data.attributes.gameModeStats || {};
+  const result = {};
+  for(const modo in stats){
+    result[modo.toUpperCase().replace("_TPP","-TPP").replace("_FPP","-FPP")] = {
+      partidas: stats[modo].roundsPlayed||0,
+      vitorias: stats[modo].wins||0,
+      kills: stats[modo].kills||0,
+      tiro_mais_longo: stats[modo].longestKill||0
+    };
+  }
+  return result;
+}
+
+function displayStats(nick, seasonName, stats){
+  document.getElementById('playerScreen').style.display='none';
+  const container = document.getElementById('resultContainer');
+  container.innerHTML = `<h2 style="color:#ffeb3b;">${nick.toUpperCase()} - ${seasonName}</h2>`;
+  const grid = document.createElement('div'); grid.className='mode-grid'; container.appendChild(grid);
+
+  let totalP=0,totalV=0,totalK=0,totalL=0,delay=0;
+  for(const modo in stats){
+    const val = stats[modo];
+    totalP+=val.partidas; totalV+=val.vitorias; totalK+=val.kills; totalL=Math.max(totalL,val.tiro_mais_longo);
+    const card = document.createElement('div'); card.className='mode-card';
+    card.innerHTML=`<div class="mode-title">${modo}</div>
+      <div>Partidas: ${val.partidas}</div>
+      <div style="color:#4caf50;">Vitórias: ${val.vitorias}</div>
+      <div style="color:#f44336;">Kills: ${val.kills}</div>
+      <div style="color:#03a9f4;">Tiro mais longo: ${val.tiro_mais_longo.toFixed(2)} m</div>`;
+    grid.appendChild(card);
+    setTimeout(()=>{ card.classList.add('show'); }, delay);
+    delay+=100;
+  }
+
+  const summary = document.createElement('div'); summary.className='summary';
+  summary.innerHTML=`<strong>Resumo Geral:</strong><br>
+    Total Partidas: ${totalP} | Total Vitórias: ${totalV} | Total Kills: ${totalK} | Tiro mais longo: ${totalL.toFixed(2)} m`;
+  container.appendChild(summary);
+
+  document.getElementById('resultScreen').style.display='block';
+}
+
+// BOTÕES DE NAVEGAÇÃO
+document.getElementById('enterBtn').addEventListener('click', ()=>{
+  const barContainer = document.getElementById('loadingBarContainer');
+  const bar = document.getElementById('loadingBar');
+  barContainer.style.display='block';
+  let progress=0;
+  const interval = setInterval(()=>{
+    progress+=5;
+    if(progress>100) progress=100;
+    bar.style.width=progress+'%';
+    bar.textContent=progress+'%';
+    if(progress>=100){
+      clearInterval(interval);
+      document.getElementById('welcomeScreen').style.display='none';
+      document.getElementById('playerScreen').style.display='block';
+    }
+  },50);
+});
+
+// Exibe ou oculta a seleção de temporada
+document.querySelectorAll('input[name="countType"]').forEach(radio=>{
+  radio.addEventListener('change', async ()=>{
+    const seasonContainer = document.getElementById('seasonContainer');
+    if(radio.value==='seasonal'){
+      seasonContainer.style.display='block';
+      const platform = document.getElementById('platform').value;
+      const seasons = await getSeasons(platform);
+      const seasonSelect = document.getElementById('seasonSelect');
+      seasonSelect.innerHTML='';
+      seasons.forEach(s=>{
+        const opt = document.createElement('option'); opt.value=s.id; opt.textContent=s.name;
+        seasonSelect.appendChild(opt);
+      });
+    } else {
+      seasonContainer.style.display='none';
+    }
+  });
+});
+
+// Ao clicar em "Ver Estatísticas"
+document.getElementById('viewBtn').addEventListener('click', async ()=>{
+  const nick = document.getElementById('nickname').value.trim();
+  const platform = document.getElementById('platform').value;
+  if(!nick) return alert('Digite o nickname!');
+  const countType = document.querySelector('input[name="countType"]:checked').value;
+
+  try{
+    if(countType==='lifetime'){
+      const stats = await getStats(nick, platform, 'lifetime');
+      displayStats(nick,'Lifetime',stats);
+    } else {
+      const seasonSelect = document.getElementById('seasonSelect');
+      if(seasonSelect.options.length===0) return alert('Nenhuma temporada disponível');
+      const seasonId = seasonSelect.value;
+      const seasonName = seasonSelect.selectedOptions[0].textContent;
+      const stats = await getStats(nick, platform, seasonId);
+      displayStats(nick, seasonName, stats);
+    }
+  } catch(e){ alert('Erro: '+e.message); }
+});
+
+document.getElementById('backBtn').addEventListener('click', ()=>{
+  document.getElementById('resultScreen').style.display='none';
+  document.getElementById('playerScreen').style.display='block';
+});
+</script>
+
+</body>
+</html>
